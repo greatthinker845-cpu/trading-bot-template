@@ -136,3 +136,37 @@ describe('SubscriptionRegistry', () => {
         expect(fake.starts).toBe(1);
     });
 });
+describe('SubscriptionRegistry disconnect handling', () => {
+    it('ignores a stream opened before disconnect and reopens on restore', async () => {
+        const registry = new SubscriptionRegistry();
+        const starts: string[] = [];
+        const stops: string[] = [];
+        let nextId = 'sub-old';
+        const start = async () => {
+            starts.push(nextId);
+            return nextId;
+        };
+        const stop = async (id: string) => {
+            stops.push(id);
+        };
+
+        const release = await registry.acquire('ticks:R_100', start, stop);
+        registry.onDisconnect();
+        expect(registry.subscriptionId('ticks:R_100')).toBeNull();
+
+        nextId = 'sub-new';
+        await registry.restore();
+        expect(registry.subscriptionId('ticks:R_100')).toBe('sub-new');
+
+        await release();
+        expect(stops).toEqual(['sub-new']);
+    });
+});
+
+describe('makeStreamKey nested order', () => {
+    it('produces the same key regardless of nested object key order', () => {
+        const a = makeStreamKey({ ticks: 'R_100', style: { a: 1, b: 2 } });
+        const b = makeStreamKey({ style: { b: 2, a: 1 }, ticks: 'R_100' });
+        expect(a).toBe(b);
+    });
+});
