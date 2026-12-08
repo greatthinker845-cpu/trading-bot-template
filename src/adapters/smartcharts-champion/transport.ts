@@ -1,9 +1,12 @@
 /**
- * Transport layer wrapper for SmartCharts Champion Adapter
- * Wraps the existing chart_api.api to match the TTransport interface
+ * Transport layer wrapper for SmartCharts Champion Adapter.
+ * Charts takes shared live streams from the app-wide registry. Closing a chart
+ * releases only its own references, so a bot using the same ticks keeps running.
  */
 
 import chart_api from '@/external/bot-skeleton/services/api/chart-api';
+import { openSharedStream, streamRegistry, TSharedApi } from '../../external/bot-skeleton/services/api/shared-streams';
+import type { SubscriptionRegistry } from '../../external/bot-skeleton/services/api/subscription-registry';
 import type { TTransport } from './types';
 
 // Logger utility for transport layer
@@ -13,142 +16,160 @@ const logger = {
     error: console.error.bind(console, '[SmartCharts Transport]'),
 };
 
+export type TChartApi = TSharedApi & {
+    onMessage: () =>
+        | { subscribe: (next: (message: { data: any }) => void) => { unsubscribe: () => void } }
+        | undefined;
+};
+
+export type TTransportDeps = {
+    getApi: () => TChartApi | null;
+    init: () => Promise<void>;
+    registry: SubscriptionRegistry;
+};
+
+type TEntry = {
+    request: Record<string, unknown>;
+    closed: boolean;
+    realSubscriptionId: string | null;
+    messageSubscription: { unsubscribe: () => void } | null;
+    release: (() => Promise<void>) | null;
+};
+
 /**
- * Create transport wrapper around chart_api.api
- * @returns TTransport implementation
+ * Builds the transport on top of an injected API and registry.
+ * createTransport() below supplies the app's real chart_api and streamRegistry.
  */
-export function createTransport(): TTransport {
-    const subscriptions = new Map<string, any>();
+export function createTransportWith({ getApi, init, registry }: TTransportDeps): TTransport {
+    const entries = new Map<string, TEntry>();
+
+    const requireApi = (): TChartApi => {
+        const api = getApi();
+        if (!api) throw new Error('Chart API not initialized');
+        return api;
+    };
+
+    const sharedApi: TSharedApi = {
+        send: request => requireApi().send(request),
+        forget: subscription_id => requireApi().forget(subscription_id),
+    };
+
+    const releaseQuietly = (release: () => Promise<void>) => {
+        release().catch(error => logger.error('Release failed:', error));
+    };
+
+    /** Stops this transport's listener and gives back its single reference. */
+    const dropEntry = (tempId: string) => {
+        const entry = entries.get(tempId);
+        if (!entry) return;
+        entries.delete(tempId);
+        entry.closed = true;
+        entry.messageSubscription?.unsubscribe();
+        entry.messageSubscription = null;
+        if (entry.release) {
+            releaseQuietly(entry.release);
+            entry.release = null;
+        }
+    };
 
     return {
         /**
          * Send one-shot API request
          */
         async send(request: any): Promise<any> {
-            if (!chart_api.api) {
-                await chart_api.init();
+            let api = getApi();
+            if (!api) {
+                await init();
+                api = requireApi();
             }
-            return chart_api.api.send(request);
+            return api.send(request);
         },
 
         /**
-         * Subscribe to streaming data
-         * @param request - API request with subscribe: 1
-         * @param callback - Callback for streaming updates
-         * @returns subscription ID
+         * Subscribe to streaming data through the shared registry.
+         * @param request - API request; subscribe is added when the stream is opened
+         * @param callback - Called with the initial response, then with each message of this stream
+         * @returns temporary subscription ID used for unsubscribe
          */
         subscribe(request: any, callback: (response: any) => void): string {
-            if (!chart_api.api) {
-                throw new Error('Chart API not initialized');
-            }
-            // Generate a unique temporary ID for tracking
+            requireApi();
             const tempId = `temp-${Date.now()}-${Math.random()}`;
 
-            // Send initial subscription request
-            const subscribeRequest = { ...request, subscribe: 1 };
+            const entry: TEntry = {
+                request,
+                closed: false,
+                realSubscriptionId: null,
+                messageSubscription: null,
+                release: null,
+            };
+            entries.set(tempId, entry);
 
-            // Set up global message listener first (before sending request)
-            const messageSubscription = chart_api.api.onMessage()?.subscribe(({ data }: { data: any }) => {
-                const subscriptionId = data?.subscription?.id;
-
-                // Check if this message belongs to our subscription
-                const storedSub = subscriptions.get(tempId);
-                if (storedSub && subscriptionId) {
-                    // Update the subscription with the real ID
-                    if (!storedSub.realSubscriptionId) {
-                        storedSub.realSubscriptionId = subscriptionId;
-                        subscriptions.set(tempId, storedSub);
+            openSharedStream(registry, sharedApi, request)
+                .then(stream => {
+                    // Unsubscribed while the stream was opening: give the reference back at once.
+                    if (entry.closed) {
+                        releaseQuietly(stream.release);
+                        return;
                     }
 
-                    // Forward the message if it matches our subscription
-                    if (subscriptionId === storedSub.realSubscriptionId) {
-                        callback(data);
-                    }
-                }
-            });
+                    entry.release = stream.release;
+                    entry.realSubscriptionId = stream.subscription_id;
+                    entry.messageSubscription =
+                        requireApi()
+                            .onMessage()
+                            ?.subscribe(({ data }) => {
+                                const id = data?.subscription?.id;
+                                if (!entry.closed && id != null && String(id) === entry.realSubscriptionId) {
+                                    callback(data);
+                                }
+                            }) ?? null;
 
-            // Store subscription info with temp ID
-            subscriptions.set(tempId, {
-                request: subscribeRequest,
-                callback,
-                messageSubscription,
-                realSubscriptionId: null, // Will be set when we get the first response
-            });
-
-            // Send the subscription request
-            chart_api.api
-                .send(subscribeRequest)
-                .then((response: any) => {
-                    const subscriptionId = response?.subscription?.id;
-
-                    if (subscriptionId) {
-                        // Update stored subscription with real ID
-                        const storedSub = subscriptions.get(tempId);
-                        if (storedSub) {
-                            storedSub.realSubscriptionId = subscriptionId;
-                            subscriptions.set(tempId, storedSub);
-                        }
-
-                        // Call callback with initial response
-                        callback(response);
-                    } else {
-                        logger.error('No subscription ID in response:', response);
-                    }
+                    callback(stream.response);
                 })
-                .catch((error: any) => {
+                .catch(error => {
                     logger.error('Subscription failed:', error);
-                    // Clean up failed subscription
-                    const storedSub = subscriptions.get(tempId);
-                    if (storedSub?.messageSubscription) {
-                        storedSub.messageSubscription.unsubscribe();
-                    }
-                    subscriptions.delete(tempId);
+                    dropEntry(tempId);
                 });
 
             return tempId;
         },
 
         /**
-         * Unsubscribe from streaming data
-         * @param subscriptionId - Subscription ID to cancel (temp ID)
+         * Stop this subscription. Only this transport's reference is released;
+         * the server stream is forgotten only if no other module still uses it.
+         * @param subscriptionId - Temporary subscription ID from subscribe()
          */
         unsubscribe(subscriptionId: string): void {
-            const subscription = subscriptions.get(subscriptionId);
-
-            if (subscription) {
-                // Cancel RxJS subscription
-                if (subscription.messageSubscription) {
-                    subscription.messageSubscription.unsubscribe();
-                }
-
-                // Send forget request to server using the real subscription ID
-                if (chart_api.api && subscription.realSubscriptionId) {
-                    chart_api.api.forget(subscription.realSubscriptionId);
-                }
-
-                // Clean up local storage
-                subscriptions.delete(subscriptionId);
-            } else {
+            if (!entries.has(subscriptionId)) {
                 logger.warn('No subscription found for ID:', subscriptionId);
+                return;
             }
+            dropEntry(subscriptionId);
         },
 
         /**
-         * Unsubscribe from all streaming data of a specific type
-         * @param msgType - Message type to unsubscribe from (optional)
+         * Release every subscription this transport holds, or only those whose
+         * request contains msgType. Never calls forgetAll, so other modules keep their streams.
+         * @param msgType - Request field to match, e.g. 'ticks' (optional)
          */
         unsubscribeAll(msgType?: string): void {
-            if (chart_api.api) {
-                if (msgType) {
-                    chart_api.api.forgetAll(msgType);
-                } else {
-                    // Forget all ticks by default
-                    chart_api.api.forgetAll('ticks');
+            for (const [tempId, entry] of Array.from(entries.entries())) {
+                if (!msgType || entry.request[msgType] !== undefined) {
+                    dropEntry(tempId);
                 }
             }
-
-            // Clean up local subscriptions
-            subscriptions.clear();
         },
     };
+}
+
+/**
+ * Production transport: the app's chart_api socket and the app-wide stream registry.
+ * @returns TTransport implementation
+ */
+export function createTransport(): TTransport {
+    return createTransportWith({
+        getApi: () => chart_api.api ?? null,
+        init: () => chart_api.init(),
+        registry: streamRegistry,
+    });
 }

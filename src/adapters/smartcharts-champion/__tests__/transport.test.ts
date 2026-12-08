@@ -1,272 +1,147 @@
-/**
- * Unit tests for Transport Layer
- * Tests the transport wrapper around chart_api
- */
+import { SubscriptionRegistry } from '../../../external/bot-skeleton/services/api/subscription-registry';
+import { openSharedStream, TSharedApi } from '../../../external/bot-skeleton/services/api/shared-streams';
+import { createTransportWith, TChartApi } from '../transport';
 
-import chart_api from '@/external/bot-skeleton/services/api/chart-api';
-import { createTransport } from '../transport';
-
-// Mock chart_api
 jest.mock('@/external/bot-skeleton/services/api/chart-api', () => ({
     __esModule: true,
-    default: {
-        api: null,
-        init: jest.fn(),
-    },
+    default: { api: null, init: jest.fn() },
 }));
 
-describe('Transport Layer', () => {
-    let mockApi: any;
+const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-    beforeEach(() => {
-        jest.clearAllMocks();
-
-        // Create mock API with RxJS-like observable
-        mockApi = {
-            send: jest.fn(),
-            onMessage: jest.fn(),
-            forget: jest.fn(),
-            forgetAll: jest.fn(),
-        };
-
-        // Set up chart_api.api
-        chart_api.api = mockApi;
-    });
-
-    afterEach(() => {
-        chart_api.api = null;
-    });
-
-    describe('createTransport', () => {
-        it('should create transport instance', () => {
-            const transport = createTransport();
-
-            expect(transport).toBeDefined();
-            expect(transport.send).toBeInstanceOf(Function);
-            expect(transport.subscribe).toBeInstanceOf(Function);
-            expect(transport.unsubscribe).toBeInstanceOf(Function);
-            expect(transport.unsubscribeAll).toBeInstanceOf(Function);
-        });
-    });
-
-    describe('send', () => {
-        it('should send API request', async () => {
-            const mockResponse = { tick: { quote: 100.5 } };
-            mockApi.send.mockResolvedValue(mockResponse);
-
-            const transport = createTransport();
-            const request = { ticks: 'R_50' };
-
-            const result = await transport.send(request);
-
-            expect(mockApi.send).toHaveBeenCalledWith(request);
-            expect(result).toEqual(mockResponse);
-        });
-
-        it('should initialize API if not available', async () => {
-            chart_api.api = null;
-            const mockResponse = { tick: { quote: 100.5 } };
-
-            (chart_api.init as jest.Mock).mockResolvedValue(undefined);
-
-            // After init, set up the API
-            (chart_api.init as jest.Mock).mockImplementation(() => {
-                chart_api.api = mockApi;
-                mockApi.send.mockResolvedValue(mockResponse);
-                return Promise.resolve();
-            });
-
-            const transport = createTransport();
-            const request = { ticks: 'R_50' };
-
-            const result = await transport.send(request);
-
-            expect(chart_api.init).toHaveBeenCalled();
-            expect(result).toEqual(mockResponse);
-        });
-
-        it('should handle send errors', async () => {
-            const error = new Error('Network error');
-            mockApi.send.mockRejectedValue(error);
-
-            const transport = createTransport();
-            const request = { ticks: 'R_50' };
-
-            await expect(transport.send(request)).rejects.toThrow('Network error');
-        });
-    });
-
-    describe('subscribe', () => {
-        it('should subscribe to streaming data', () => {
-            const mockSubscription = {
-                unsubscribe: jest.fn(),
-            };
-
-            const mockMessageObservable = {
-                subscribe: jest.fn().mockReturnValue(mockSubscription),
-            };
-
-            mockApi.onMessage.mockReturnValue(mockMessageObservable);
-            mockApi.send.mockResolvedValue({
-                subscription: { id: 'sub-123' },
-                tick: { quote: 100.5 },
-            });
-
-            const transport = createTransport();
-            const callback = jest.fn();
-            const request = { ticks: 'R_50', subscribe: 1 };
-
-            const subscriptionId = transport.subscribe(request, callback);
-
-            expect(subscriptionId).toBeDefined();
-            expect(typeof subscriptionId).toBe('string');
-            expect(mockApi.onMessage).toHaveBeenCalled();
-            expect(mockMessageObservable.subscribe).toHaveBeenCalled();
-        });
-
-        it('should throw error if API not initialized', () => {
-            chart_api.api = null;
-
-            const transport = createTransport();
-            const callback = jest.fn();
-            const request = { ticks: 'R_50', subscribe: 1 };
-
-            expect(() => transport.subscribe(request, callback)).toThrow('Chart API not initialized');
-        });
-
-        it('should handle subscription with callback', done => {
-            const mockSubscription = {
-                unsubscribe: jest.fn(),
-            };
-
-            let messageCallback: any;
-            const mockMessageObservable = {
-                subscribe: jest.fn((cb: any) => {
-                    messageCallback = cb;
-                    return mockSubscription;
-                }),
-            };
-
-            mockApi.onMessage.mockReturnValue(mockMessageObservable);
-            mockApi.send.mockResolvedValue({
-                subscription: { id: 'sub-123' },
-                tick: { quote: 100.5 },
-            });
-
-            const transport = createTransport();
-            const callback = jest.fn();
-            const request = { ticks: 'R_50', subscribe: 1 };
-
-            transport.subscribe(request, callback);
-
-            // Wait for async send to complete
-            setTimeout(() => {
-                // Simulate incoming message
-                messageCallback({
-                    data: {
-                        subscription: { id: 'sub-123' },
-                        tick: { quote: 101.0 },
+const makeFakeApi = () => {
+    const listeners: Array<(message: { data: any }) => void> = [];
+    let next_id = 1;
+    return {
+        send: jest.fn(async (request: Record<string, unknown>) => {
+            if (request.subscribe === 1) {
+                return { subscription: { id: `sub-${next_id++}` }, ticks: request.ticks };
+            }
+            return { history: true };
+        }),
+        forget: jest.fn(async () => ({})),
+        forgetAll: jest.fn(),
+        onMessage: () => ({
+            subscribe: (next: (message: { data: any }) => void) => {
+                listeners.push(next);
+                return {
+                    unsubscribe: () => {
+                        const index = listeners.indexOf(next);
+                        if (index >= 0) listeners.splice(index, 1);
                     },
-                });
+                };
+            },
+        }),
+        emit: (data: any) => listeners.slice().forEach(listener => listener({ data })),
+    };
+};
 
-                expect(callback).toHaveBeenCalledWith({
-                    subscription: { id: 'sub-123' },
-                    tick: { quote: 101.0 },
-                });
-                done();
-            }, 100);
-        });
+type TFakeApi = ReturnType<typeof makeFakeApi>;
 
-        it('should handle subscription errors', done => {
-            const mockSubscription = {
-                unsubscribe: jest.fn(),
-            };
+const makeTransport = (api: TFakeApi) => {
+    const registry = new SubscriptionRegistry();
+    const transport = createTransportWith({
+        getApi: () => api as unknown as TChartApi,
+        init: async () => {},
+        registry,
+    });
+    return { transport, registry };
+};
 
-            const mockMessageObservable = {
-                subscribe: jest.fn().mockReturnValue(mockSubscription),
-            };
+const asSharedApi = (api: TFakeApi) => api as unknown as TSharedApi;
 
-            mockApi.onMessage.mockReturnValue(mockMessageObservable);
-            mockApi.send.mockRejectedValue(new Error('Subscription failed'));
+const subscribeCalls = (api: TFakeApi) => api.send.mock.calls.filter(([request]) => request.subscribe === 1).length;
 
-            const transport = createTransport();
-            const callback = jest.fn();
-            const request = { ticks: 'R_50', subscribe: 1 };
+describe('createTransportWith shared streams', () => {
+    it('shares one server stream between a chart and a bot', async () => {
+        const api = makeFakeApi();
+        const { transport, registry } = makeTransport(api);
 
-            const subscriptionId = transport.subscribe(request, callback);
+        transport.subscribe({ ticks: 'R_100' }, jest.fn());
+        await flush();
+        const bot = await openSharedStream(registry, asSharedApi(api), { ticks: 'R_100' });
 
-            expect(subscriptionId).toBeDefined();
-
-            // Wait for error handling
-            setTimeout(() => {
-                expect(mockSubscription.unsubscribe).toHaveBeenCalled();
-                done();
-            }, 100);
-        });
+        expect(subscribeCalls(api)).toBe(1);
+        expect(bot.subscription_id).toBe('sub-1');
+        await bot.release();
     });
 
-    describe('unsubscribe', () => {
-        it('should unsubscribe from streaming data', () => {
-            const mockSubscription = {
-                unsubscribe: jest.fn(),
-            };
+    it('closing a chart does not stop a bot using the same ticks', async () => {
+        const api = makeFakeApi();
+        const { transport, registry } = makeTransport(api);
 
-            const mockMessageObservable = {
-                subscribe: jest.fn().mockReturnValue(mockSubscription),
-            };
+        const chartId = transport.subscribe({ ticks: 'R_100' }, jest.fn());
+        await flush();
+        const bot = await openSharedStream(registry, asSharedApi(api), { ticks: 'R_100' });
 
-            mockApi.onMessage.mockReturnValue(mockMessageObservable);
-            mockApi.send.mockResolvedValue({
-                subscription: { id: 'sub-123' },
-            });
+        transport.unsubscribe(chartId);
+        await flush();
+        expect(api.forget).not.toHaveBeenCalled();
+        expect(api.forgetAll).not.toHaveBeenCalled();
 
-            const transport = createTransport();
-            const callback = jest.fn();
-            const request = { ticks: 'R_50', subscribe: 1 };
-
-            const subscriptionId = transport.subscribe(request, callback);
-
-            // Wait for subscription to be set up
-            setTimeout(() => {
-                transport.unsubscribe(subscriptionId);
-
-                expect(mockSubscription.unsubscribe).toHaveBeenCalled();
-                expect(mockApi.forget).toHaveBeenCalledWith('sub-123');
-            }, 100);
-        });
-
-        it('should handle unsubscribe for non-existent subscription', () => {
-            const transport = createTransport();
-
-            // Should not throw
-            expect(() => transport.unsubscribe('non-existent-id')).not.toThrow();
-        });
+        await bot.release();
+        expect(api.forget).toHaveBeenCalledTimes(1);
+        expect(api.forget).toHaveBeenCalledWith('sub-1');
     });
 
-    describe('unsubscribeAll', () => {
-        it('should unsubscribe from all ticks by default', () => {
-            const transport = createTransport();
+    it('unsubscribeAll releases only its own references and never calls forgetAll', async () => {
+        const api = makeFakeApi();
+        const { transport } = makeTransport(api);
 
-            transport.unsubscribeAll();
+        transport.subscribe({ ticks: 'R_100' }, jest.fn());
+        await flush();
+        transport.unsubscribeAll();
+        await flush();
 
-            expect(mockApi.forgetAll).toHaveBeenCalledWith('ticks');
+        expect(api.forgetAll).not.toHaveBeenCalled();
+        expect(api.forget).toHaveBeenCalledWith('sub-1');
+    });
+
+    it('releases a subscription that is cancelled before its stream opens', async () => {
+        const api = makeFakeApi();
+        const { transport } = makeTransport(api);
+
+        const id = transport.subscribe({ ticks: 'R_100' }, jest.fn());
+        transport.unsubscribe(id);
+        await flush();
+
+        expect(api.forget).toHaveBeenCalledTimes(1);
+        expect(api.forget).toHaveBeenCalledWith('sub-1');
+    });
+
+    it('delivers only messages from its own stream', async () => {
+        const api = makeFakeApi();
+        const { transport } = makeTransport(api);
+        const onTick = jest.fn();
+
+        transport.subscribe({ ticks: 'R_100' }, onTick);
+        await flush();
+        api.emit({ subscription: { id: 'sub-1' }, tick: 1 });
+        api.emit({ subscription: { id: 'sub-9' }, tick: 2 });
+
+        // initial response, plus the one message from sub-1
+        expect(onTick).toHaveBeenCalledTimes(2);
+        expect(onTick).toHaveBeenLastCalledWith(expect.objectContaining({ tick: 1 }));
+    });
+});
+describe('send and not-initialized behaviour', () => {
+    it('sends one-shot requests through the API', async () => {
+        const api = makeFakeApi();
+        const { transport } = makeTransport(api);
+
+        const result = await transport.send({ ticks: 'R_50' });
+
+        expect(api.send).toHaveBeenCalledWith({ ticks: 'R_50' });
+        expect(result).toEqual({ history: true });
+    });
+
+    it('throws when subscribing before the API is ready', () => {
+        const transport = createTransportWith({
+            getApi: () => null,
+            init: async () => {},
+            registry: new SubscriptionRegistry(),
         });
 
-        it('should unsubscribe from specific message type', () => {
-            const transport = createTransport();
-
-            transport.unsubscribeAll('candles');
-
-            expect(mockApi.forgetAll).toHaveBeenCalledWith('candles');
-        });
-
-        it('should handle unsubscribeAll when API not available', () => {
-            chart_api.api = null;
-
-            const transport = createTransport();
-
-            // Should not throw
-            expect(() => transport.unsubscribeAll()).not.toThrow();
-        });
+        expect(() => transport.subscribe({ ticks: 'R_50' }, jest.fn())).toThrow('Chart API not initialized');
     });
 });
