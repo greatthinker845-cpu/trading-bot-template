@@ -39,6 +39,7 @@ import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import RunPanel from '../../components/run-panel';
 import ChartModal from '../chart/chart-modal';
+import ComingSoonTab from './coming-soon-tab';
 import Dashboard from '../dashboard';
 import RunStrategy from '../dashboard/run-strategy';
 import './main.scss';
@@ -77,7 +78,23 @@ const AppWrapper = observer(() => {
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
     const init_render = React.useRef(true);
-    const hash = ['dashboard', 'bot_builder', 'chart', 'tutorial'];
+    const hash = [
+        'dashboard',
+        'bot_builder',
+        'chart',
+        'tradingview',
+        'manual-trader',
+        'trading-bots',
+        'bulk-trader',
+        'market-ai-intelligence',
+        'analysis-tool',
+        'risk-calculator',
+        'market-mover',
+        'copy-trading',
+        'portfolio',
+        'history',
+        'tutorial',
+    ];
     const { isDesktop } = useDevice();
     const location = useLocation();
     const navigate = useNavigate();
@@ -372,7 +389,13 @@ const AppWrapper = observer(() => {
                 >
                     <div>
                         {!isDesktop && left_tab_shadow && <span className='tabs-shadow tabs-shadow--left' />}{' '}
-                        <Tabs active_index={active_tab} className='main__tabs' onTabItemClick={handleTabChange} top>
+                        <Tabs
+                            active_index={active_tab}
+                            className='main__tabs'
+                            onTabItemClick={handleTabChange}
+                            top
+                            is_scrollable
+                        >
                             <div
                                 label={
                                     <>
@@ -423,6 +446,42 @@ const AppWrapper = observer(() => {
                                 >
                                     <ChartWrapper show_digits_stats={false} />
                                 </Suspense>
+                            </div>
+                            <div label={<Localize i18n_default_text='TradingView' />} id='id-tradingview'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Manual Trader' />} id='id-manual-trader'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Trading Bots' />} id='id-trading-bots'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Bulk Trader' />} id='id-bulk-trader'>
+                                <ComingSoonTab />
+                            </div>
+                            <div
+                                label={<Localize i18n_default_text='Market AI Intelligence' />}
+                                id='id-market-ai-intelligence'
+                            >
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Analysis Tool' />} id='id-analysis-tool'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Risk Calculator' />} id='id-risk-calculator'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Market Mover' />} id='id-market-mover'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Copy Trading' />} id='id-copy-trading'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='Portfolio' />} id='id-portfolio'>
+                                <ComingSoonTab />
+                            </div>
+                            <div label={<Localize i18n_default_text='History' />} id='id-history'>
+                                <ComingSoonTab />
                             </div>
                             <div
                                 label={

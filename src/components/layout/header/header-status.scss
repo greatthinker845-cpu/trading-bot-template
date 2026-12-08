@@ -1,0 +1,49 @@
+.header-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-right: 0.5rem;
+    white-space: nowrap;
+
+    &__badge {
+        padding: 0.125rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #fff;
+
+        &--demo {
+            background: #f59e0b;
+            color: #1f2937;
+        }
+
+        &--real {
+            background: #dc2626;
+        }
+    }
+
+    &__connection {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        font-size: 0.75rem;
+        opacity: 0.85;
+    }
+
+    &__dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #9ca3af;
+
+        &--on {
+            background: #22c55e;
+        }
+    }
+
+    @media (max-width: 767px) {
+        &__text {
+            display: none;
+        }
+    }
+}
