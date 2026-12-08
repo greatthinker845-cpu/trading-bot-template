@@ -1,11 +1,11 @@
 {
-    "brand_name": "YourBrand",
+    "brand_name": "Valpro",
     "brand_domain": "yourbrand.com",
     "brand_hostname": {
         "staging": "staging.yourbrand.com/dashboard",
         "production": "yourbrand.com/dashboard"
     },
-    "domain_name": "YourBrand.com",
+    "domain_name": "Valpro",
     "colors": {
         "primary": "#3b82f6",
         "secondary": "#64748b",
@@ -58,14 +58,14 @@
         "css_variable_prefix": "--brand"
     },
     "platform": {
-        "name": "Trading Bot",
+        "name": "Valpro",
         "logo": {
             "type": "component",
             "component_name": "BrandLogo",
-            "alt_text": "Trading Bot",
+            "alt_text": "Valpro",
             "link_url": "/",
-            "show_text": false,
-            "text": "Trading Bot"
+            "show_text": true,
+            "text": "Valpro"
         },
         "footer": {
             "enable_language_settings": false,

@@ -378,4 +378,4 @@ Common roots you'll import from: `@/components`, `@/hooks`, `@/utils`, `@/consta
 | Configure WebSocket connections   | [WebSocket Integration](./05-websocket-integration.md) |
 | Set up error handling             | [Error Handling Guide](./06-error-handling.md)         |
 | Add monitoring and analytics      | [Monitoring & Analytics](./07-monitoring-analytics.md) |
-| See what changed from Deriv Bot   | [Changelog](./08-changelog.md)                         |
+| See what changed from Valpro   | [Changelog](./08-changelog.md)                         |

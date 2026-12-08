@@ -39,7 +39,6 @@ const AppContent = observer(() => {
 
     // Initialize dev mode keyboard shortcuts
     useDevMode();
-
     const livechat_client_information = {
         is_client_store_initialized: client?.is_logged_in ? true : !!client,
         is_logged_in: client?.is_logged_in,
@@ -163,7 +162,7 @@ const AppContent = observer(() => {
     if (common?.error) return null;
 
     return is_loading ? (
-        <ChunkLoader message={localize('Initializing Deriv Bot account...')} />
+        <ChunkLoader message={localize('Initializing Valpro account...')} />
     ) : (
         <AuthLoadingWrapper>
             <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
