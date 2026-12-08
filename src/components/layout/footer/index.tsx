@@ -48,6 +48,9 @@ const Footer = () => {
             <ServerTime />
             <div className='app-footer__vertical-line' />
             <NetworkStatus />
+            <div className='app-footer__disclaimer'>
+                {localize('Valpro is an independent third-party app. Trading carries a high risk of loss.')}
+            </div>
 
             {/* [AI] Only show language modal if language settings are enabled */}
             {enableLanguageSettings && isModalOpenFor('DesktopLanguagesModal') && (
