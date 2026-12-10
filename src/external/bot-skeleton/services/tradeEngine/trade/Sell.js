@@ -2,6 +2,7 @@ import { getLocalizedErrorMessage } from '@/constants/backend-error-messages';
 import { LogTypes } from '../../../constants/messages';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
+import { sendRequest } from '../../api/request';
 import { contractStatus, log } from '../utils/broadcast';
 import { doUntilDone, recoverFromError } from '../utils/helpers';
 import { DURING_PURCHASE } from './state/constants';
@@ -44,11 +45,11 @@ export default Engine =>
                 const contract_id = this.contractId;
 
                 const sellContractAndGetContractInfo = () => {
-                    return doUntilDone(() => api_base.api.send({ sell: contract_id, price: 0 }))
+                    return doUntilDone(() => sendRequest(api_base.api, { sell: contract_id, price: 0 }))
                         .then(sell_response => {
-                            doUntilDone(() => api_base.api.send({ proposal_open_contract: 1, contract_id })).then(
-                                () => sell_response
-                            );
+                            doUntilDone(() =>
+                                sendRequest(api_base.api, { proposal_open_contract: 1, contract_id })
+                            ).then(() => sell_response);
                         })
                         .catch(e => {
                             const error = e.error;
@@ -72,7 +73,7 @@ export default Engine =>
 
                             // For every other error, check whether the contract is not actually already sold.
                             return doUntilDone(() =>
-                                api_base.api.send({
+                                sendRequest(api_base.api, {
                                     proposal_open_contract: 1,
                                     contract_id,
                                 })
