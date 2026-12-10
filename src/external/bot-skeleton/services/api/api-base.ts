@@ -20,6 +20,7 @@ import {
 import ApiHelpers from './api-helpers';
 import { generateDerivApiInstance, V2GetActiveAccountId } from './appId';
 import chart_api from './chart-api';
+import { streamRegistry } from './shared-streams';
 
 type CurrentSubscription = {
     id: string;
@@ -64,11 +65,17 @@ class APIBase {
     active_symbols_promise: Promise<any[] | undefined> | null = null;
     common_store: CommonStore | undefined;
     reconnection_attempts: number = 0;
+    private reconnect_timer: ReturnType<typeof setTimeout> | null = null;
+    private keep_alive_timer: ReturnType<typeof setInterval> | null = null;
 
     // Constants for timeouts - extracted magic numbers for better maintainability
     private readonly ACTIVE_SYMBOLS_TIMEOUT_MS = 10000; // 10 seconds
     private readonly ENRICHMENT_TIMEOUT_MS = 10000; // 10 seconds
-    private readonly MAX_RECONNECTION_ATTEMPTS = 5; // Maximum number of reconnection attempts before session reset
+    private readonly MAX_RECONNECTION_ATTEMPTS = 5; // Automatic retries before waiting for online or focus
+    private readonly BASE_RECONNECT_DELAY_MS = 1000; // 1s, then 2s, 4s, 8s
+    private readonly MAX_RECONNECT_DELAY_MS = 8000;
+    private readonly RECONNECT_JITTER_MS = 500;
+    private readonly KEEP_ALIVE_INTERVAL_MS = 30000; // Deriv closes idle sessions after 2 minutes
 
     unsubscribeAllSubscriptions = () => {
         this.current_auth_subscriptions?.forEach(subscription_promise => {
@@ -88,6 +95,10 @@ class APIBase {
 
         // Reset reconnection attempts on successful connection
         this.reconnection_attempts = 0;
+
+        this.startKeepAlive();
+        // Reopen the live streams that bots and charts were using before the drop
+        streamRegistry.restore().catch(error => console.warn('[APIBase] Could not restore streams:', error));
 
         const currentClientStore = globalObserver.getState('client.store');
         if (currentClientStore) {
@@ -147,11 +158,15 @@ class APIBase {
 
     onsocketclose() {
         setConnectionStatus(CONNECTION_STATUS.CLOSED);
-        this.reconnectIfNotConnected();
+        this.stopKeepAlive();
+        // The old stream IDs are gone with the socket, so the registry must forget them
+        streamRegistry.onDisconnect();
+        this.scheduleAutomaticReconnect();
     }
 
     async init(force_create_connection = false) {
         this.toggleRunButton(true);
+        this.clearReconnectTimer();
 
         if (this.api) {
             this.unsubscribeAllSubscriptions();
@@ -166,6 +181,8 @@ class APIBase {
             if (this.api?.connection) {
                 ApiHelpers.disposeInstance();
                 setConnectionStatus(CONNECTION_STATUS.CLOSED);
+                this.stopKeepAlive();
+                streamRegistry.onDisconnect();
                 this.api.disconnect();
                 this.api.connection.removeEventListener('open', this.onsocketopen.bind(this));
                 this.api.connection.removeEventListener('close', this.onsocketclose.bind(this));
@@ -210,6 +227,8 @@ class APIBase {
     }
 
     terminate() {
+        this.clearReconnectTimer();
+        this.stopKeepAlive();
         // eslint-disable-next-line no-console
         if (this.api) this.api.disconnect();
     }
@@ -227,29 +246,68 @@ class APIBase {
         }
     }
 
+    /**
+     * Called by the online and focus events. Tries again now and gives a fresh retry budget,
+     * because the user is back and the network is likely to be up.
+     */
     reconnectIfNotConnected = () => {
-        if (this.api?.connection?.readyState && this.api?.connection?.readyState > 1) {
-            this.reconnection_attempts += 1;
+        const ready_state = this.api?.connection?.readyState;
+        // 0 = connecting, 1 = open: nothing to do
+        if (!ready_state || ready_state <= 1) return;
 
-            if (this.reconnection_attempts >= this.MAX_RECONNECTION_ATTEMPTS) {
-                // Reset reconnection counter
-                this.reconnection_attempts = 0;
-
-                // Properly handle logout through the API
-                setIsAuthorized(false);
-                setAccountList([]);
-                setAuthData(null);
-
-                // Clear necessary storage items
-                localStorage.removeItem('active_loginid');
-                localStorage.removeItem('account_type');
-                localStorage.removeItem('accountsList');
-                localStorage.removeItem('clientAccounts');
-            }
-
-            this.init(true);
-        }
+        this.reconnection_attempts = 0;
+        this.clearReconnectTimer();
+        this.init(true);
     };
+
+    /**
+     * Retries with exponential backoff: 1s, 2s, 4s, then 8s, plus jitter.
+     * After MAX_RECONNECTION_ATTEMPTS it stops and waits for online or focus.
+     * The login is kept, so a network drop never logs the user out.
+     */
+    private scheduleAutomaticReconnect() {
+        if (this.reconnect_timer) return;
+
+        if (this.reconnection_attempts >= this.MAX_RECONNECTION_ATTEMPTS) {
+            console.warn('[APIBase] Reconnect limit reached; retrying on the next online or focus event');
+            return;
+        }
+
+        const exponential = Math.min(
+            this.BASE_RECONNECT_DELAY_MS * 2 ** this.reconnection_attempts,
+            this.MAX_RECONNECT_DELAY_MS
+        );
+        const delay = exponential + Math.random() * this.RECONNECT_JITTER_MS;
+        this.reconnection_attempts += 1;
+
+        this.reconnect_timer = setTimeout(() => {
+            this.reconnect_timer = null;
+            this.init(true);
+        }, delay);
+    }
+
+    private clearReconnectTimer() {
+        if (this.reconnect_timer) {
+            clearTimeout(this.reconnect_timer);
+            this.reconnect_timer = null;
+        }
+    }
+
+    private startKeepAlive() {
+        this.stopKeepAlive();
+        this.keep_alive_timer = setInterval(() => {
+            if (this.api?.connection?.readyState === 1) {
+                this.api.send({ ping: 1 });
+            }
+        }, this.KEEP_ALIVE_INTERVAL_MS);
+    }
+
+    private stopKeepAlive() {
+        if (this.keep_alive_timer) {
+            clearInterval(this.keep_alive_timer);
+            this.keep_alive_timer = null;
+        }
+    }
 
     async authorizeAndSubscribe() {
         if (!this.api) return;
