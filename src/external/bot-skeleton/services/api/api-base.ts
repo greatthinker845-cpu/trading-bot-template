@@ -21,7 +21,7 @@ import {
 import ApiHelpers from './api-helpers';
 import { generateDerivApiInstance, V2GetActiveAccountId } from './appId';
 import chart_api from './chart-api';
-import { streamRegistry } from './shared-streams';
+import { attachStreamMessageRouter, streamRegistry } from './shared-streams';
 
 type CurrentSubscription = {
     id: string;
@@ -196,6 +196,7 @@ class APIBase {
             this.api = await generateDerivApiInstance();
 
             this.attachSocketListeners();
+            attachStreamMessageRouter(this.api);
 
             // Store the current account ID used for this WebSocket connection
             // This will be used to check if we need to regenerate the connection when the tab becomes active

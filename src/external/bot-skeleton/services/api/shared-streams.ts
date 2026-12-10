@@ -72,3 +72,29 @@ export const openSharedStream = async (
         throw error;
     }
 };
+type TStreamListener = (data: any) => void;
+
+const stream_listeners = new Set<TStreamListener>();
+let routed_api: unknown = null;
+let routed_subscription: { unsubscribe: () => void } | null = null;
+
+/** Points the shared message listener at the current socket. Call after every new API instance. */
+export const attachStreamMessageRouter = (api: { onMessage: () => any } | null | undefined): void => {
+    if (!api || api === routed_api) return;
+    routed_subscription?.unsubscribe();
+    routed_api = api;
+    routed_subscription =
+        api.onMessage()?.subscribe(({ data }: { data: any }) => {
+            stream_listeners.forEach(listener => listener(data));
+        }) ?? null;
+};
+
+/** Receives every message from the current socket. Call unsubscribe() to stop. */
+export const listenToStreamMessages = (listener: TStreamListener): { unsubscribe: () => void } => {
+    stream_listeners.add(listener);
+    return {
+        unsubscribe: () => {
+            stream_listeners.delete(listener);
+        },
+    };
+};

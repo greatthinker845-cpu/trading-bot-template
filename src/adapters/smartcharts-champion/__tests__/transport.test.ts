@@ -1,5 +1,9 @@
 import { SubscriptionRegistry } from '../../../external/bot-skeleton/services/api/subscription-registry';
-import { openSharedStream, TSharedApi } from '../../../external/bot-skeleton/services/api/shared-streams';
+import {
+    attachStreamMessageRouter,
+    openSharedStream,
+    TSharedApi,
+} from '../../../external/bot-skeleton/services/api/shared-streams';
 import { createTransportWith, TChartApi } from '../transport';
 
 jest.mock('@/external/bot-skeleton/services/api/chart-api', () => ({
@@ -42,7 +46,7 @@ const makeTransport = (api: TFakeApi) => {
     const registry = new SubscriptionRegistry();
     const transport = createTransportWith({
         getApi: () => api as unknown as TChartApi,
-        init: async () => {},
+        init: async () => { },
         registry,
     });
     return { transport, registry };
@@ -113,6 +117,7 @@ describe('createTransportWith shared streams', () => {
         const api = makeFakeApi();
         const { transport } = makeTransport(api);
         const onTick = jest.fn();
+        attachStreamMessageRouter(api as unknown as Parameters<typeof attachStreamMessageRouter>[0]);
 
         transport.subscribe({ ticks: 'R_100' }, onTick);
         await flush();
@@ -138,7 +143,7 @@ describe('send and not-initialized behaviour', () => {
     it('throws when subscribing before the API is ready', () => {
         const transport = createTransportWith({
             getApi: () => null,
-            init: async () => {},
+            init: async () => { },
             registry: new SubscriptionRegistry(),
         });
 

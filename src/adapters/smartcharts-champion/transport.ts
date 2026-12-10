@@ -5,13 +5,19 @@
  */
 
 import chart_api from '@/external/bot-skeleton/services/api/chart-api';
-import { openSharedStream, streamRegistry, TSharedApi } from '../../external/bot-skeleton/services/api/shared-streams';
+import {
+    listenToStreamMessages,
+    liveStreamKey,
+    openSharedStream,
+    streamRegistry,
+    TSharedApi,
+} from '../../external/bot-skeleton/services/api/shared-streams';
 import type { SubscriptionRegistry } from '../../external/bot-skeleton/services/api/subscription-registry';
 import type { TTransport } from './types';
 
 // Logger utility for transport layer
 const logger = {
-    log: () => {}, // Disabled in production
+    log: () => { }, // Disabled in production
     warn: console.warn.bind(console, '[SmartCharts Transport]'),
     error: console.error.bind(console, '[SmartCharts Transport]'),
 };
@@ -114,16 +120,13 @@ export function createTransportWith({ getApi, init, registry }: TTransportDeps):
 
                     entry.release = stream.release;
                     entry.realSubscriptionId = stream.subscription_id;
-                    entry.messageSubscription =
-                        requireApi()
-                            .onMessage()
-                            ?.subscribe(({ data }) => {
-                                const id = data?.subscription?.id;
-                                if (!entry.closed && id != null && String(id) === entry.realSubscriptionId) {
-                                    callback(data);
-                                }
-                            }) ?? null;
-
+                    entry.messageSubscription = listenToStreamMessages(data => {
+                        const id = data?.subscription?.id;
+                        const current_id = registry.subscriptionId(liveStreamKey(request));
+                        if (!entry.closed && id != null && current_id !== null && String(id) === current_id) {
+                            callback(data);
+                        }
+                    });
                     callback(stream.response);
                 })
                 .catch(error => {
