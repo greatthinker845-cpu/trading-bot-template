@@ -19,6 +19,12 @@ const DETAIL_CODE_FOR: Record<Exclude<TRequestErrorCode, 'API_ERROR'>, string> =
     UNKNOWN: 'DisconnectError',
 };
 
+/**
+ * Call names that have their own per-minute limit.
+ * Keep in sync with CALL_LIMITS_PER_MINUTE in rate-limiter.ts.
+ */
+const KNOWN_CALL_NAMES = ['proposal', 'balance', 'statement', 'portfolio', 'profit_table'];
+
 type TRequestErrorOptions = {
     apiCode?: string;
     detail?: TRequestErrorDetail;
@@ -62,6 +68,9 @@ type TPending = {
 };
 
 const pending = new Set<TPending>();
+
+const callNameOf = (payload: Record<string, unknown>): string =>
+    Object.keys(payload).find(key => KNOWN_CALL_NAMES.includes(key)) ?? Object.keys(payload)[0] ?? 'request';
 
 const toRequestError = (value: unknown, msg_type: string): RequestError => {
     if (value instanceof RequestError) return value;
@@ -145,7 +154,7 @@ export const sendRequest = <T = any>(
     payload: Record<string, unknown>,
     timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
 ): Promise<T> => {
-    const name = Object.keys(payload)[0] ?? 'request';
+    const name = callNameOf(payload);
     const wait = reserveCallSlot(name);
 
     if (wait === 0) return sendWithTimeout<T>(api, payload, name, timeoutMs);
@@ -166,9 +175,9 @@ export const rejectAllPendingRequests = (reason = 'Socket closed') => {
         const is_buy = entry.name === 'buy';
         const detail: TRequestErrorDetail = is_buy
             ? {
-                code: 'BuyInterrupted',
-                message: 'Connection lost during a buy. Check your open contracts before retrying.',
-            }
+                  code: 'BuyInterrupted',
+                  message: 'Connection lost during a buy. Check your open contracts before retrying.',
+              }
             : { code: 'DisconnectError', message: reason };
 
         entry.reject(new RequestError('SOCKET_CLOSED', reason, { detail, msg_type: entry.name }));
