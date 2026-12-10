@@ -67,6 +67,9 @@ class APIBase {
     reconnection_attempts: number = 0;
     private reconnect_timer: ReturnType<typeof setTimeout> | null = null;
     private keep_alive_timer: ReturnType<typeof setInterval> | null = null;
+    private listened_connection: TApiBaseApi['connection'] | null = null;
+    private socket_open_handler = () => this.onsocketopen();
+    private socket_close_handler = () => this.onsocketclose();
 
     // Constants for timeouts - extracted magic numbers for better maintainability
     private readonly ACTIVE_SYMBOLS_TIMEOUT_MS = 10000; // 10 seconds
@@ -184,14 +187,12 @@ class APIBase {
                 this.stopKeepAlive();
                 streamRegistry.onDisconnect();
                 this.api.disconnect();
-                this.api.connection.removeEventListener('open', this.onsocketopen.bind(this));
-                this.api.connection.removeEventListener('close', this.onsocketclose.bind(this));
+                this.detachSocketListeners();
             }
 
             this.api = await generateDerivApiInstance();
 
-            this.api?.connection.addEventListener('open', this.onsocketopen.bind(this));
-            this.api?.connection.addEventListener('close', this.onsocketclose.bind(this));
+            this.attachSocketListeners();
 
             // Store the current account ID used for this WebSocket connection
             // This will be used to check if we need to regenerate the connection when the tab becomes active
@@ -286,6 +287,29 @@ class APIBase {
         }, delay);
     }
 
+    /**
+     * Attaches the open and close listeners only when the socket is a new one.
+     * The same handler functions are kept, so they can be removed later.
+     */
+    private attachSocketListeners() {
+        const connection = this.api?.connection;
+        if (!connection || connection === this.listened_connection) return;
+
+        this.detachSocketListeners();
+        connection.addEventListener('open', this.socket_open_handler);
+        connection.addEventListener('close', this.socket_close_handler);
+        this.listened_connection = connection;
+    }
+
+    private detachSocketListeners() {
+        const connection = this.listened_connection;
+        if (!connection) return;
+
+        connection.removeEventListener('open', this.socket_open_handler);
+        connection.removeEventListener('close', this.socket_close_handler);
+        this.listened_connection = null;
+    }
+
     private clearReconnectTimer() {
         if (this.reconnect_timer) {
             clearTimeout(this.reconnect_timer);
@@ -340,11 +364,11 @@ class APIBase {
             const account_type = getAccountType(balance?.loginid);
             const currentAccount = balance?.loginid
                 ? {
-                      balance: balance.balance,
-                      currency: balance.currency || 'USD',
-                      is_virtual: account_type === 'real' ? 0 : 1,
-                      loginid: balance.loginid,
-                  }
+                    balance: balance.balance,
+                    currency: balance.currency || 'USD',
+                    is_virtual: account_type === 'real' ? 0 : 1,
+                    loginid: balance.loginid,
+                }
                 : null;
 
             // Build full account list from sessionStorage (populated during OAuth flow)
@@ -353,16 +377,16 @@ class APIBase {
             const accountList =
                 storedAccounts && storedAccounts.length > 0
                     ? storedAccounts
-                          .filter(a => !a.status || a.status === 'active')
-                          .map(a => ({
-                              balance: parseFloat(a.balance) || 0,
-                              currency: a.currency || 'USD',
-                              is_virtual: a.account_type === 'demo' ? 1 : 0,
-                              loginid: a.account_id,
-                          }))
+                        .filter(a => !a.status || a.status === 'active')
+                        .map(a => ({
+                            balance: parseFloat(a.balance) || 0,
+                            currency: a.currency || 'USD',
+                            is_virtual: a.account_type === 'demo' ? 1 : 0,
+                            loginid: a.account_id,
+                        }))
                     : currentAccount
-                      ? [currentAccount]
-                      : [];
+                        ? [currentAccount]
+                        : [];
 
             setAccountList(accountList); // Observable stream
             setAuthData({
