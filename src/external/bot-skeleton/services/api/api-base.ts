@@ -9,7 +9,7 @@ import { handleBackendError, isBackendError } from '@/utils/error-handler';
 import { activeSymbolsProcessorService } from '../../../../services/active-symbols-processor.service';
 import { observer as globalObserver } from '../../utils/observer';
 import { doUntilDone, socket_state } from '../tradeEngine/utils/helpers';
-import { rejectAllPendingRequests } from './request';
+import { rejectAllPendingRequests, sendRequest } from './request';
 import {
     CONNECTION_STATUS,
     setAccountList,
@@ -482,14 +482,16 @@ class APIBase {
         }
 
         try {
-            // Add timeout to prevent hanging
-            const timeout = new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Active symbols fetch timeout')), this.ACTIVE_SYMBOLS_TIMEOUT_MS)
+            const api = this.api;
+
+            // The request wrapper enforces the timeout, so no separate race is needed.
+            const activeSymbolsPromise = doUntilDone(
+                () => sendRequest(api, { active_symbols: 'brief' }, this.ACTIVE_SYMBOLS_TIMEOUT_MS),
+                [],
+                this
             );
 
-            const activeSymbolsPromise = doUntilDone(() => this.api?.send({ active_symbols: 'brief' }), [], this);
-
-            const apiResult = await Promise.race([activeSymbolsPromise, timeout]);
+            const apiResult = await activeSymbolsPromise;
 
             const { active_symbols = [], error = {} } = apiResult as any;
 
