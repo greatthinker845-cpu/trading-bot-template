@@ -57,8 +57,10 @@ export class RequestError extends Error {
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
+// Accepts any socket-like object. The Deriv client types send() differently in different places,
+// so this stays loose and the wrapper handles both promise and non-promise returns.
 type TSendable = {
-    send: (payload: Record<string, unknown>) => Promise<any>;
+    send: (payload: any) => unknown;
 };
 
 type TPending = {
@@ -125,7 +127,8 @@ const sendWithTimeout = <T>(
 
         let request: Promise<any>;
         try {
-            request = api.send(payload);
+            // Promise.resolve lets a send() that returns void or a plain value behave the same as one that returns a promise.
+            request = Promise.resolve(api.send(payload));
         } catch (error) {
             entry.reject(toRequestError(error, name));
             return;
