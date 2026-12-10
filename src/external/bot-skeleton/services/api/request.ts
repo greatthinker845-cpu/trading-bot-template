@@ -1,3 +1,5 @@
+import { reserveCallSlot } from './rate-limiter';
+
 export type TRequestErrorCode = 'TIMEOUT' | 'SOCKET_CLOSED' | 'API_ERROR' | 'UNKNOWN';
 
 export class RequestError extends Error {
@@ -38,18 +40,13 @@ const toRequestError = (value: unknown): RequestError => {
     return new RequestError('UNKNOWN', message);
 };
 
-/**
- * Sends a one-shot request (not a subscription) and rejects on timeout,
- * on a Deriv error response, or when the socket closes first.
- * Never call forget_all from here.
- */
-export const sendRequest = <T = any>(
+const sendWithTimeout = <T>(
     api: TSendable,
     payload: Record<string, unknown>,
-    timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
+    name: string,
+    timeoutMs: number
 ): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-        const name = Object.keys(payload)[0] ?? 'request';
         const entry: TPending = { reject: () => undefined, timer: undefined };
 
         const settle = () => {
@@ -89,6 +86,26 @@ export const sendRequest = <T = any>(
             error => entry.reject(toRequestError(error))
         );
     });
+
+/**
+ * Sends a one-shot request (not a subscription), respecting Deriv's per-minute call limits.
+ * Rejects on timeout, on a Deriv error response, or when the socket closes first.
+ * Never call forget_all from here.
+ */
+export const sendRequest = <T = any>(
+    api: TSendable,
+    payload: Record<string, unknown>,
+    timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
+): Promise<T> => {
+    const name = Object.keys(payload)[0] ?? 'request';
+    const wait = reserveCallSlot(name);
+
+    if (wait === 0) return sendWithTimeout<T>(api, payload, name, timeoutMs);
+
+    return new Promise<void>(resolve => setTimeout(resolve, wait)).then(() =>
+        sendWithTimeout<T>(api, payload, name, timeoutMs)
+    );
+};
 
 /** Call from the socket close handler so no request waits forever on a dead socket. */
 export const rejectAllPendingRequests = (reason = 'Socket closed') => {
