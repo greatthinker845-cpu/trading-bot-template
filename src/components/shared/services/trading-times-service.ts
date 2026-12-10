@@ -1,4 +1,5 @@
 import { api_base } from '../../../external/bot-skeleton/services/api/api-base';
+import { sendRequest } from '../../../external/bot-skeleton/services/api/request';
 import { activeSymbolCategorizationService } from '../../../services/active-symbol-categorization.service';
 
 // API Response interfaces for trading times
@@ -81,16 +82,14 @@ class TradingTimesService {
         }
 
         try {
-            // Add timeout to prevent hanging
-            const timeout = new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Trading times fetch timeout')), this.FETCH_TIMEOUT_MS)
+            // The request wrapper enforces the timeout and clears its timer when the reply arrives.
+            const apiResult = await sendRequest<TradingTimesApiResponse>(
+                api_base.api,
+                { trading_times: new Date().toISOString().split('T')[0] },
+                this.FETCH_TIMEOUT_MS
             );
 
-            const tradingTimesPromise = api_base.api.send({ trading_times: new Date().toISOString().split('T')[0] });
-
-            const apiResult = await Promise.race([tradingTimesPromise, timeout]);
-
-            const { trading_times, error } = apiResult as TradingTimesApiResponse;
+            const { trading_times, error } = apiResult;
 
             if (error && Object.keys(error).length > 0) {
                 throw new Error(`Trading times API error: ${error.message || 'Unknown error'}`);
