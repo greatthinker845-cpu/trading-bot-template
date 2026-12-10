@@ -1,5 +1,7 @@
 import { getLocalizedErrorMessage } from '@/constants/backend-error-messages';
 import { api_base } from '../services/api';
+import { sendRequest } from '../services/api/request';
+import { observer as globalObserver } from '../utils/observer';
 import DBotStore from './dbot-store';
 
 export const DEFAULT_PROPOSAL_REQUEST = {
@@ -15,7 +17,16 @@ export const DEFAULT_PROPOSAL_REQUEST = {
 
 export const forgetAccumulatorsProposalRequest = async instance => {
     if (instance && !instance.is_bot_running) {
-        await api_base?.api?.send({ forget_all: 'proposal' });
+        // Forget only this module's accumulator stream, by its id. Never forget_all,
+        // because that would also cancel subscriptions other modules rely on.
+        const subscription_id = instance.subscription_id_for_accumulators;
+        if (subscription_id && api_base?.api) {
+            try {
+                await sendRequest(api_base.api, { forget: subscription_id });
+            } catch (error) {
+                globalObserver.emit('Error forgetting accumulator stream:', error);
+            }
+        }
         instance.subscription_id_for_accumulators = null;
         instance.is_proposal_requested_for_accumulators = false;
         window.Blockly.accumulators_request = {};
