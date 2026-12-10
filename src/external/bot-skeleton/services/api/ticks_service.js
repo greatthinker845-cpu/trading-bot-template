@@ -4,6 +4,16 @@ import { getLast, historyToTicks } from '../../utils/binary-utils';
 import { observer as globalObserver } from '../../utils/observer';
 import { doUntilDone, getUUID } from '../tradeEngine/utils/helpers';
 import { api_base } from './api-base';
+import { openSharedStream, streamRegistry } from './shared-streams';
+
+// Adapter so the shared-stream helpers use the app's single API socket.
+const sharedApi = {
+    send: request => api_base.api.send(request),
+    forget: subscription_id => api_base.api.forget(subscription_id),
+};
+
+const tickHoldKey = symbol => `ticks:${symbol}`;
+const candleHoldKey = (symbol, granularity) => `candles:${symbol}:${Number(granularity)}`;
 
 const parseTick = tick => ({
     epoch: +tick.epoch,
@@ -46,7 +56,7 @@ export default class TicksService {
         this.candles = new Map();
         this.tickListeners = new Map();
         this.ohlcListeners = new Map();
-        this.subscriptions = new Map();
+        this.holds = new Map(); // hold key -> release function for each stream this service uses
         this.ticks_history_promise = null;
         this.active_symbols_promise = null;
         this.candles_promise = null;
@@ -136,14 +146,12 @@ export default class TicksService {
     async unsubscribeIfEmptyListeners(options) {
         const { symbol, granularity } = options;
 
-        let needToUnsubscribe = false;
-
         const tickListener = this.tickListeners.get(symbol);
 
         if (tickListener && !tickListener.size) {
             this.tickListeners = this.tickListeners.delete(symbol);
             this.ticks = this.ticks.delete(symbol);
-            needToUnsubscribe = true;
+            await this.releaseHold(tickHoldKey(symbol));
         }
 
         const ohlcListener = this.ohlcListeners.getIn([symbol, Number(granularity)]);
@@ -151,22 +159,8 @@ export default class TicksService {
         if (ohlcListener && !ohlcListener.size) {
             this.ohlcListeners = this.ohlcListeners.deleteIn([symbol, Number(granularity)]);
             this.candles = this.candles.deleteIn([symbol, Number(granularity)]);
-            needToUnsubscribe = true;
+            await this.releaseHold(candleHoldKey(symbol, granularity));
         }
-
-        if (needToUnsubscribe) {
-            await this.unsubscribeAllAndSubscribeListeners(symbol);
-        }
-    }
-
-    unsubscribeAllAndSubscribeListeners(symbol) {
-        const ohlcSubscriptions = this.subscriptions.getIn(['ohlc', symbol]);
-
-        const subscription = [...(ohlcSubscriptions ? Array.from(ohlcSubscriptions.values()) : [])];
-
-        Promise.all(subscription.map(id => doUntilDone(() => api_base.api.forget(id))));
-
-        this.subscriptions = new Map();
     }
 
     updateTicksAndCallListeners(symbol, ticks) {
@@ -200,18 +194,16 @@ export default class TicksService {
             const subscription = api_base.api.onMessage().subscribe(({ data }) => {
                 if (data.msg_type === 'tick') {
                     const { tick } = data;
-                    const { symbol, id } = tick;
+                    const { symbol } = tick;
                     if (this.ticks.has(symbol)) {
-                        this.subscriptions = this.subscriptions.setIn(['tick', symbol], id);
                         this.updateTicksAndCallListeners(symbol, updateTicks(this.ticks.get(symbol), parseTick(tick)));
                     }
                 }
 
                 if (data.msg_type === 'ohlc') {
                     const { ohlc } = data;
-                    const { symbol, granularity, id } = ohlc;
+                    const { symbol, granularity } = ohlc;
                     if (this.candles.hasIn([symbol, Number(granularity)])) {
-                        this.subscriptions = this.subscriptions.setIn(['ohlc', symbol, Number(granularity)], id);
                         const address = [symbol, Number(granularity)];
                         this.updateCandlesAndCallListeners(
                             address,
@@ -259,15 +251,16 @@ export default class TicksService {
         const { symbol, granularity, style } = options;
         const request_object = {
             ticks_history: symbol === 'na' ? 'R_100' : symbol,
-            subscribe: 1,
             end: 'latest',
             count: 1000,
             granularity: granularity ? Number(granularity) : undefined,
             style,
         };
+        const hold_key = style === 'ticks' ? tickHoldKey(symbol) : candleHoldKey(symbol, granularity);
+
         return new Promise((resolve, reject) => {
             if (!api_base.api) resolve([]);
-            doUntilDone(() => api_base.api.send(request_object), ['AlreadySubscribed'], api_base)
+            doUntilDone(() => this.openHold(hold_key, request_object), ['AlreadySubscribed'], api_base)
                 .then(r => {
                     if (style === 'ticks') {
                         const ticks = historyToTicks(r.history);
@@ -302,60 +295,46 @@ export default class TicksService {
         });
     }
 
+    /**
+     * Takes a reference on the shared stream, then gives back the previous one for this key.
+     * Taking the new reference first means the server stream is never dropped in between.
+     */
+    async openHold(hold_key, request_object) {
+        const stream = await openSharedStream(streamRegistry, sharedApi, request_object);
+        const previous = this.holds.get(hold_key);
+        this.holds = this.holds.set(hold_key, stream.release);
+        if (previous) await previous();
+        return stream.response;
+    }
+
+    /** Gives back this service's single reference for one key. */
+    async releaseHold(hold_key) {
+        const release = this.holds.get(hold_key);
+        if (!release) return;
+        this.holds = this.holds.delete(hold_key);
+        await release();
+    }
+
+    releaseHoldsOfType(prefix) {
+        const keys = this.holds
+            .keySeq()
+            .filter(key => key.startsWith(`${prefix}:`))
+            .toArray();
+        return Promise.all(keys.map(key => this.releaseHold(key)));
+    }
+
     forget = () => {
-        return new Promise((resolve, reject) => {
-            if (api_base?.api) {
-                try {
-                    api_base.api
-                        .forgetAll('ticks')
-                        .then(() => {
-                            resolve();
-                        })
-                        .catch(reject);
-                } catch (e) {
-                    console.log('Error in forget ticks', e);
-                }
-            } else {
-                resolve();
-            }
-        });
+        this.ticks_history_promise = null;
+        return this.releaseHoldsOfType('ticks').then(() => undefined);
     };
 
     forgetCandleSubscription = () => {
-        return new Promise((resolve, reject) => {
-            if (api_base?.api) {
-                try {
-                    api_base.api
-                        .forgetAll('candles')
-                        .then(() => {
-                            resolve();
-                        })
-                        .catch(reject);
-                } catch (e) {
-                    console.log('Error in forget candles', e);
-                }
-            } else {
-                resolve();
-            }
-        });
+        this.candles_promise = null;
+        return this.releaseHoldsOfType('candles').then(() => undefined);
     };
 
     unsubscribeFromTicksService() {
-        return new Promise((resolve, reject) => {
-            this.forget()
-                .then(() => {
-                    try {
-                        this.forgetCandleSubscription()
-                            .then(() => {
-                                resolve();
-                            })
-                            .catch(reject);
-                    } catch (e) {
-                        console.log('Error in unsubscribeFromTicksService', e);
-                    }
-                })
-                .catch(reject);
-            this.ticks_history_promise = null;
-        });
+        this.ticks_history_promise = null;
+        return this.forget().then(() => this.forgetCandleSubscription());
     }
 }
