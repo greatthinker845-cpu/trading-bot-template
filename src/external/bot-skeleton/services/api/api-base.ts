@@ -7,6 +7,7 @@ import { TAuthData } from '@/types/api-types';
 import { clearAuthData } from '@/utils/auth-utils';
 import { handleBackendError, isBackendError } from '@/utils/error-handler';
 import { activeSymbolsProcessorService } from '../../../../services/active-symbols-processor.service';
+import { MarketCatalogue } from '../market-catalogue/catalogue';
 import { observer as globalObserver } from '../../utils/observer';
 import { doUntilDone, socket_state } from '../tradeEngine/utils/helpers';
 import { rejectAllPendingRequests, sendRequest } from './request';
@@ -58,6 +59,8 @@ class APIBase {
     has_active_symbols = false;
     is_stopping = false;
     active_symbols: any[] = [];
+    // Shared source for the market list. Every module reads symbols through this.
+    market_catalogue = new MarketCatalogue();
     // Release functions for the account streams (balance, transaction, open contracts).
     current_auth_subscriptions: Array<() => Promise<void>> = [];
     is_authorized = false;
@@ -71,7 +74,6 @@ class APIBase {
     private socket_close_handler = () => this.onsocketclose();
 
     // Constants for timeouts - extracted magic numbers for better maintainability
-    private readonly ACTIVE_SYMBOLS_TIMEOUT_MS = 10000; // 10 seconds
     private readonly ENRICHMENT_TIMEOUT_MS = 10000; // 10 seconds
     private readonly MAX_RECONNECTION_ATTEMPTS = 5; // Automatic retries before waiting for online or focus
     private readonly BASE_RECONNECT_DELAY_MS = 1000; // 1s, then 2s, 4s, 8s
@@ -501,20 +503,9 @@ class APIBase {
         try {
             const api = this.api;
 
-            // The request wrapper enforces the timeout, so no separate race is needed.
-            const activeSymbolsPromise = doUntilDone(
-                () => sendRequest(api, { active_symbols: 'brief' }, this.ACTIVE_SYMBOLS_TIMEOUT_MS),
-                [],
-                this
-            );
-
-            const apiResult = await activeSymbolsPromise;
-
-            const { active_symbols = [], error = {} } = apiResult as any;
-
-            if (error && Object.keys(error).length > 0) {
-                throw new Error(`Active symbols API error: ${error.message || 'Unknown error'}`);
-            }
+            // The catalogue sends the active_symbols request, caches it and refreshes it.
+            // doUntilDone keeps the retry behaviour this method had before.
+            const active_symbols = await doUntilDone(() => this.market_catalogue.load(api), [], this);
 
             if (!active_symbols.length) {
                 throw new Error('No active symbols received from API');
