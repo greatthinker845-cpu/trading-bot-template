@@ -215,7 +215,7 @@ class APIBase {
         if (this.time_interval) clearInterval(this.time_interval);
         this.time_interval = null;
 
-        chart_api.init(force_create_connection);
+        chart_api.init();
     }
 
     getConnectionStatus() {

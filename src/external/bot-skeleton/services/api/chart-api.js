@@ -1,44 +1,25 @@
 import { generateDerivApiInstance } from './appId';
 
+// api_base owns reconnection, and this socket is shared with it.
+// Charts only takes the current shared instance and never reconnects on its own.
 class ChartAPI {
     api;
     chart_active_symbols = null; // Separate variable for chart-specific symbols
 
-    onsocketclose() {
-        this.reconnectIfNotConnected();
-    }
-
-    init = async (force_create_connection = false) => {
-        if (!this.api || force_create_connection) {
-            if (this.api?.connection) {
-                this.api.disconnect();
-                this.api.connection.removeEventListener('close', this.onsocketclose.bind(this));
-            }
-            this.api = await generateDerivApiInstance();
-            this.api?.connection.addEventListener('close', this.onsocketclose.bind(this));
-
-            // Intercept the send method to filter active_symbols responses for chart
-            // this.interceptApiCalls();
-
-            // Force inject symbols after a short delay to ensure api_base is ready
-            // this.forceInjectSymbols();
-        }
+    init = async () => {
+        this.api = await generateDerivApiInstance();
         this.getTime();
     };
 
     getTime() {
         if (!this.time_interval) {
             this.time_interval = setInterval(() => {
-                this.api.send({ time: 1 });
+                if (this.api?.connection?.readyState === 1) {
+                    this.api.send({ time: 1 });
+                }
             }, 30000);
         }
     }
-
-    reconnectIfNotConnected = () => {
-        if (this.api?.connection?.readyState && this.api?.connection?.readyState > 1) {
-            this.init(true);
-        }
-    };
 
     // /**
     //  * Intercept API calls to filter active_symbols responses specifically for chart
