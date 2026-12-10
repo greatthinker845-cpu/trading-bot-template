@@ -2,6 +2,7 @@ import { DURATIONS, TRADE_TYPE_CATEGORIES, TRADE_TYPES } from '../../../../compo
 import { config } from '../../constants/config';
 import PendingPromise from '../../utils/pending-promise';
 import { api_base } from './api-base';
+import { sendRequest } from './request';
 
 export default class ContractsFor {
     constructor({ ws, server_time }) {
@@ -210,7 +211,7 @@ export default class ContractsFor {
             this.retrieving_contracts_for[symbol] = new PendingPromise();
 
             try {
-                const response = await api_base.api.send({ contracts_for: symbol });
+                const response = await sendRequest(api_base.api, { contracts_for: symbol });
 
                 if (!response || response.error) {
                     console.warn('contracts_for API error for symbol:', symbol, response?.error);
