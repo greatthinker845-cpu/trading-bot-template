@@ -1,6 +1,7 @@
 import { getTradingTimes, TRADING_TIMES } from '../../../../components/shared/utils/common-data';
 import PendingPromise from '../../utils/pending-promise';
 import { api_base } from './api-base';
+import { sendRequest } from './request';
 
 export default class TradingTimes {
     constructor({ ws, server_time }) {
@@ -81,8 +82,9 @@ export default class TradingTimes {
                 return;
             }
 
-            const response = await (api_base.api?.send({ trading_times: last_update_date }) ||
-                this.ws?.send({ trading_times: last_update_date }));
+            const response = await (api_base.api
+                ? sendRequest(api_base.api, { trading_times: last_update_date })
+                : this.ws?.send({ trading_times: last_update_date }));
 
             if (response?.error) {
                 this.setTradingTimes();
