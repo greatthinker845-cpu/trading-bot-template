@@ -22,15 +22,12 @@ import ApiHelpers from './api-helpers';
 import { generateDerivApiInstance, V2GetActiveAccountId } from './appId';
 import chart_api from './chart-api';
 import { attachStreamMessageRouter, streamRegistry } from './shared-streams';
+import { makeStreamKey } from './subscription-registry';
 
 type CurrentSubscription = {
     id: string;
     unsubscribe: () => void;
 };
-
-type SubscriptionPromise = Promise<{
-    subscription: CurrentSubscription;
-}>;
 
 type TApiBaseApi = {
     connection: {
@@ -61,7 +58,8 @@ class APIBase {
     has_active_symbols = false;
     is_stopping = false;
     active_symbols: any[] = [];
-    current_auth_subscriptions: SubscriptionPromise[] = [];
+    // Release functions for the account streams (balance, transaction, open contracts).
+    current_auth_subscriptions: Array<() => Promise<void>> = [];
     is_authorized = false;
     active_symbols_promise: Promise<any[] | undefined> | null = null;
     common_store: CommonStore | undefined;
@@ -81,17 +79,17 @@ class APIBase {
     private readonly RECONNECT_JITTER_MS = 500;
     private readonly KEEP_ALIVE_INTERVAL_MS = 30000; // Deriv closes idle sessions after 2 minutes
 
+    /**
+     * Releases the account streams. The registry only sends forget when the last user lets go,
+     * so this never forgets a stream that something else still needs.
+     */
     unsubscribeAllSubscriptions = () => {
-        this.current_auth_subscriptions?.forEach(subscription_promise => {
-            subscription_promise.then(({ subscription }) => {
-                if (subscription?.id) {
-                    this.api?.send({
-                        forget: subscription.id,
-                    });
-                }
-            });
-        });
+        const releases = this.current_auth_subscriptions;
         this.current_auth_subscriptions = [];
+
+        releases.forEach(release => {
+            release().catch(error => console.warn('[APIBase] Could not release an account stream:', error));
+        });
     };
 
     onsocketopen() {
@@ -452,19 +450,38 @@ class APIBase {
         }
     }
 
+    /** Opens an account stream on the current socket. Reads this.api at call time, so reconnects use the new socket. */
+    private async openAccountStream(request: Record<string, unknown>): Promise<string> {
+        if (!this.api) throw new Error('API connection not available for account streams');
+
+        const response = await sendRequest(this.api, { ...request, subscribe: 1 });
+        const id = response?.subscription?.id;
+        if (!id) throw new Error('Subscribe response has no subscription id');
+
+        return String(id);
+    }
+
+    /** Stops an account stream on the current socket. Does nothing if there is no socket. */
+    private async closeAccountStream(subscription_id: string): Promise<void> {
+        if (!this.api) return;
+
+        await sendRequest(this.api, { forget: subscription_id });
+    }
+
     async subscribe() {
         const subscribeToStream = (streamName: string) => {
-            return doUntilDone(
-                () => {
-                    const subscription = this.api?.send({
-                        [streamName]: 1,
-                        subscribe: 1,
-                    });
+            const request = { [streamName]: 1 };
 
-                    if (subscription) {
-                        this.current_auth_subscriptions.push(subscription);
-                    }
-                    return subscription;
+            return doUntilDone(
+                async () => {
+                    const release = await streamRegistry.acquire(
+                        makeStreamKey(request),
+                        () => this.openAccountStream(request),
+                        subscription_id => this.closeAccountStream(subscription_id)
+                    );
+
+                    this.current_auth_subscriptions.push(release);
+                    return release;
                 },
                 [],
                 this
