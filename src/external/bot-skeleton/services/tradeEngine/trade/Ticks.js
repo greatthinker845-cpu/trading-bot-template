@@ -5,6 +5,7 @@ import { localize } from '@deriv-com/translations';
 import { getLast } from '../../../utils/binary-utils';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
+import { sendRequest } from '../../api/request';
 import { getDirection, getLastDigit } from '../utils/helpers';
 import { expectPositiveInteger } from '../utils/sanitize';
 import * as constants from './state/constants';
@@ -181,8 +182,16 @@ export default Engine =>
                 globalObserver.emit('Error in subscription promise:', error);
                 throw error;
             } finally {
-                // forget all proposal subscriptions so we can fetch new stats data on new call
-                await api_base?.api?.send({ forget_all: 'proposal' });
+                // Forget only this module's accumulator stream, by its id. Never forget_all,
+                // because that would also cancel subscriptions other modules rely on.
+                const subscription_id = this.subscription_id_for_accumulators;
+                if (subscription_id && api_base?.api) {
+                    try {
+                        await sendRequest(api_base.api, { forget: subscription_id });
+                    } catch (error) {
+                        globalObserver.emit('Error forgetting accumulator stream:', error);
+                    }
+                }
                 this.is_proposal_requested_for_accumulators = false;
                 this.subscription_id_for_accumulators = null;
             }
