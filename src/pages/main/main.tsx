@@ -10,6 +10,7 @@ import MobileWrapper from '@/components/shared_ui/mobile-wrapper';
 import Tabs from '@/components/shared_ui/tabs/tabs';
 import TradeTypeConfirmationModal from '@/components/trade-type-confirmation-modal';
 import TradingViewModal from '@/components/trading-view-chart/trading-view-modal';
+import Watchlist from '@/components/watchlist/watchlist';
 import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
 import { api_base, updateWorkspaceName } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
@@ -94,6 +95,7 @@ const AppWrapper = observer(() => {
         'portfolio',
         'history',
         'tutorial',
+        'watchlist',
     ];
     const { isDesktop } = useDevice();
     const location = useLocation();
@@ -237,7 +239,7 @@ const AppWrapper = observer(() => {
                             enableUrlParameterApplication();
                         },
                         // onCancel: URL parameter removal is now handled by the modal component
-                        () => {}
+                        () => { }
                     );
                 };
 
@@ -506,6 +508,9 @@ const AppWrapper = observer(() => {
                                         <Tutorial handleTabChange={handleTabChange} />
                                     </Suspense>
                                 </div>
+                            </div>
+                            <div label={<Localize i18n_default_text='Watchlist' />} id='id-watchlist'>
+                                <Watchlist />
                             </div>
                         </Tabs>
                         {!isDesktop && right_tab_shadow && <span className='tabs-shadow tabs-shadow--right' />}{' '}
