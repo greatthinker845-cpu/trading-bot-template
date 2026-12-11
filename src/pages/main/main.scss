@@ -2,6 +2,7 @@
 @use 'components/shared/styles/mixins' as *;
 
 .run-panel {
+
     // fix for the RTL issue on tab active line
     .dc-tabs__active-line {
         right: auto;
@@ -50,6 +51,7 @@
         }
 
         &--active {
+
             // css for onboard tour overlay
             &:before {
                 content: '';
@@ -454,7 +456,7 @@
     }
 
     &__steps {
-        @media (height <= 730px) {
+        @media (height <=730px) {
             max-height: 40vh;
             overflow-y: auto;
         }
@@ -504,7 +506,7 @@
 .joyride-content {
     font-size: 1.4rem;
 
-    @media (height <= 790px) {
+    @media (height <=790px) {
         max-height: 46vh;
         overflow-y: auto;
     }
@@ -720,6 +722,7 @@
 }
 
 @keyframes blink {
+
     0%,
     100% {
         border: 1px solid $color-red;
@@ -753,4 +756,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+
+.dc-tabs--main__tabs {
+    @include desktop-screen {
+        .dc-tabs__list {
+            width: calc(100% - 40rem);
+        }
+    }
 }
