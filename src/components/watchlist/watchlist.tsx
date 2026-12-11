@@ -15,13 +15,13 @@ const useWatchlistCodes = (): string[] => {
     return codes;
 };
 
-const useSelectedCode = (): string | null => {
+export const useSelectedCode = (): string | null => {
     const [code, setCode] = React.useState<string | null>(() => selectedMarket.getCode());
     React.useEffect(() => selectedMarket.subscribe(() => setCode(selectedMarket.getCode())), []);
     return code;
 };
 
-const useMarketSymbols = (): TActiveSymbol[] => {
+export const useMarketSymbols = (): TActiveSymbol[] => {
     const [symbols, setSymbols] = React.useState<TActiveSymbol[]>(() => api_base.market_catalogue.getSymbols());
 
     React.useEffect(() => {
@@ -94,7 +94,7 @@ const WatchlistRow = React.memo(({ symbol, info }: TRowProps) => {
     );
 });
 
-const MarketSelector = ({ symbols, selected_code }: { symbols: TActiveSymbol[]; selected_code: string | null }) => {
+export const MarketSelector = ({ symbols, selected_code }: { symbols: TActiveSymbol[]; selected_code: string | null }) => {
     const [query, setQuery] = React.useState('');
     const groups = groupSymbols(searchSymbols(symbols, query));
 

@@ -119,3 +119,13 @@
         text-align: left;
     }
 }
+
+.watchlist {
+    max-height: var(--tab-content-height);
+    overflow-y: auto;
+    padding-bottom: 2rem;
+
+    @media (max-width: 900px) {
+        max-height: var(--tab-content-height-mobile);
+    }
+}
