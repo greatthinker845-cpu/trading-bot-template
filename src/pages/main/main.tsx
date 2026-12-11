@@ -11,6 +11,7 @@ import Tabs from '@/components/shared_ui/tabs/tabs';
 import TradeTypeConfirmationModal from '@/components/trade-type-confirmation-modal';
 import TradingViewModal from '@/components/trading-view-chart/trading-view-modal';
 import Watchlist from '@/components/watchlist/watchlist';
+import SignalGenerator from '@/components/signal-generator/signal-generator';
 import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
 import { api_base, updateWorkspaceName } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
@@ -96,6 +97,7 @@ const AppWrapper = observer(() => {
         'history',
         'tutorial',
         'watchlist',
+        'signal-generator',
     ];
     const { isDesktop } = useDevice();
     const location = useLocation();
@@ -511,6 +513,9 @@ const AppWrapper = observer(() => {
                             </div>
                             <div label={<Localize i18n_default_text='Watchlist' />} id='id-watchlist'>
                                 <Watchlist />
+                            </div>
+                            <div label={<Localize i18n_default_text='Signal Generator' />} id='id-signal-generator'>
+                                <SignalGenerator />
                             </div>
                         </Tabs>
                         {!isDesktop && right_tab_shadow && <span className='tabs-shadow tabs-shadow--right' />}{' '}

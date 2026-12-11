@@ -1,0 +1,125 @@
+.signal-generator {
+    display: flex;
+    flex-direction: column;
+    gap: 1.6rem;
+    padding: 1.6rem 1.6rem 2rem;
+    max-width: 960px;
+    max-height: var(--tab-content-height);
+    overflow-y: auto;
+
+    @media (max-width: 900px) {
+        max-height: var(--tab-content-height-mobile);
+    }
+
+    &__nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.8rem;
+    }
+
+    &__nav-button {
+        cursor: pointer;
+        padding: 0.6rem 1.2rem;
+        border: 1px solid var(--general-section-1);
+        border-radius: 4px;
+        background: var(--general-main-1);
+        color: var(--text-general);
+        font: inherit;
+
+        &.is-active {
+            font-weight: 700;
+            color: var(--text-prominent);
+            border-color: var(--brand-red-coral);
+        }
+    }
+
+    &__body {
+        display: flex;
+        flex-direction: column;
+        gap: 1.2rem;
+    }
+
+    &__title {
+        font-size: 1.8rem;
+        font-weight: 700;
+    }
+
+    &__status {
+        padding: 1.6rem;
+        border-radius: 4px;
+        background: var(--general-section-1);
+        color: var(--text-general);
+    }
+
+    &__note {
+        font-size: 1.2rem;
+        color: var(--text-less-prominent);
+    }
+
+    .watchlist__selector {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+    }
+
+    .watchlist__selector input[type='search'] {
+        padding: 0.8rem 1.2rem;
+        border: 1px solid var(--general-section-1);
+        border-radius: 4px;
+        background: var(--general-main-1);
+        color: var(--text-general);
+        font: inherit;
+    }
+
+    .watchlist__options {
+        display: flex;
+        flex-direction: column;
+        max-height: 320px;
+        overflow-y: auto;
+        padding-right: 0.8rem;
+    }
+
+    .watchlist__options h4 {
+        margin: 0.8rem 0 0.2rem;
+        font-size: 1.4rem;
+        font-weight: 700;
+        text-transform: capitalize;
+    }
+
+    .watchlist__options h5 {
+        flex-basis: 100%;
+        margin: 0.4rem 0 0.2rem;
+        font-size: 1.2rem;
+        opacity: 0.7;
+        text-transform: capitalize;
+    }
+
+    .watchlist__options>div>div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem;
+    }
+
+    .watchlist__options button {
+        cursor: pointer;
+        padding: 0.5rem 1rem;
+        border: 1px solid var(--general-section-1);
+        border-radius: 4px;
+        background: var(--general-main-1);
+        color: var(--text-general);
+        font: inherit;
+        font-size: 1.3rem;
+    }
+
+    .watchlist__options button small {
+        margin-left: 0.3rem;
+        opacity: 0.6;
+    }
+
+    .watchlist__options button[aria-pressed='true'] {
+        background: var(--brand-red-coral);
+        border-color: var(--brand-red-coral);
+        color: #fff;
+    }
+}

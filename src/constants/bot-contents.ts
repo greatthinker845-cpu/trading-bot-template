@@ -37,6 +37,7 @@ export const TAB_IDS = [
     'id-history',
     'id-tutorials',
     'id-watchlist',
+    'id-signal-generator',
 ];
 
 export const DEBOUNCE_INTERVAL_TIME = 500;
