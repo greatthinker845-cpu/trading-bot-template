@@ -1,0 +1,121 @@
+.watchlist {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem;
+    max-width: 960px;
+
+    h3 {
+        margin: 0.5rem 0 0;
+        font-size: 1.125rem;
+    }
+
+    h4 {
+        margin: 0.75rem 0 0.25rem;
+        font-size: 0.9375rem;
+        text-transform: capitalize;
+    }
+
+    h5 {
+        margin: 0.5rem 0 0.25rem;
+        font-size: 0.8125rem;
+        opacity: 0.7;
+        text-transform: capitalize;
+    }
+
+    button {
+        cursor: pointer;
+        padding: 0.375rem 0.75rem;
+        border-radius: 4px;
+        border: 1px solid currentColor;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+
+        &:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+    }
+
+    input[type='search'] {
+        padding: 0.5rem 0.75rem;
+        border-radius: 4px;
+        border: 1px solid rgba(128, 128, 128, 0.4);
+        background: transparent;
+        color: inherit;
+        font: inherit;
+    }
+}
+
+.watchlist__selector {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.watchlist__options {
+    display: flex;
+    flex-direction: column;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+
+    button {
+        margin: 0.125rem 0.25rem 0.125rem 0;
+    }
+
+    button[aria-pressed='true'] {
+        background: #ff444f;
+        border-color: #ff444f;
+        color: #fff;
+    }
+}
+
+.watchlist__row {
+    display: grid;
+    grid-template-columns: 2fr 1.5fr 1fr 1fr auto;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0.625rem 0.75rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+    font-variant-numeric: tabular-nums;
+}
+
+.watchlist__name {
+    display: flex;
+    flex-direction: column;
+
+    small {
+        opacity: 0.6;
+    }
+}
+
+.watchlist__status span {
+    display: block;
+    font-size: 0.8125rem;
+    opacity: 0.8;
+}
+
+.watchlist__price {
+    font-size: 1.125rem;
+    font-weight: 600;
+    text-align: right;
+}
+
+.watchlist__time {
+    font-size: 0.8125rem;
+    opacity: 0.7;
+    text-align: right;
+}
+
+@media (max-width: 600px) {
+    .watchlist__row {
+        grid-template-columns: 1fr auto;
+    }
+
+    .watchlist__price,
+    .watchlist__time {
+        text-align: left;
+    }
+}

@@ -5,7 +5,7 @@ import { formatEpochTime, formatPrice } from '@/external/bot-skeleton/services/m
 import { selectedMarket, watchlist } from '@/external/bot-skeleton/services/market-catalogue/stores';
 import { type TTick, watchTicks } from '@/external/bot-skeleton/services/market-catalogue/tick-streams';
 import type { TActiveSymbol } from '@/external/bot-skeleton/services/market-catalogue/types';
-
+import './watchlist.scss';
 const getApi = () => api_base.api;
 const removeCode = (code: string) => watchlist.remove(code);
 
